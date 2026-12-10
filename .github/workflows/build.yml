@@ -1,9 +1,12 @@
-name: Build Windows EXE
+name: Build & Auto New Release
 
 on:
   workflow_dispatch:
   push:
     branches: [ main, master ]
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -26,8 +29,10 @@ jobs:
         run: |
           pyinstaller --onefile --noconsole --name "SSHTunnel" ssh_tunnel.py
 
-      - name: Upload hasil EXE
-        uses: actions/upload-artifact@v4
+      - name: Publish ke New Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: SSHTunnel-Windows
-          path: dist/SSHTunnel.exe
+          tag_name: v1.0.${{ github.run_number }}
+          name: SSHTunnel v1.0.${{ github.run_number }}
+          make_latest: true
+          files: dist/SSHTunnel.exe
