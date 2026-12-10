@@ -60,7 +60,6 @@ HTML_UI = """
     overflow: hidden;
   }
 
-  /* Header & Icon */
   .header {
     text-align: center;
     margin-bottom: 24px;
@@ -96,7 +95,6 @@ HTML_UI = """
     margin-top: 2px;
   }
 
-  /* Material Outlined Text Field */
   .md-field {
     position: relative;
     margin-bottom: 18px;
@@ -140,7 +138,6 @@ HTML_UI = """
     color: var(--md-primary);
   }
 
-  /* Material Button with Ripple */
   .md-btn {
     position: relative;
     overflow: hidden;
@@ -186,7 +183,6 @@ HTML_UI = """
     background: #fecaca;
   }
 
-  /* Ripple Effect */
   span.ripple {
     position: absolute;
     border-radius: 50%;
@@ -197,13 +193,9 @@ HTML_UI = """
   }
 
   @keyframes ripple-anim {
-    to {
-      transform: scale(4);
-      opacity: 0;
-    }
+    to { transform: scale(4); opacity: 0; }
   }
 
-  /* Views Transition */
   .view {
     transition: opacity 0.35s ease, transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
   }
@@ -215,7 +207,6 @@ HTML_UI = """
     transform: translateY(16px) scale(0.97);
   }
 
-  /* Connected State & Pulse Animation */
   .connected-view {
     text-align: center;
   }
@@ -302,7 +293,6 @@ HTML_UI = """
     margin-bottom: 24px;
   }
 
-  /* Custom Material Modal Pop-up (Password & Alert) */
   .modal-backdrop {
     position: fixed;
     inset: 0;
@@ -381,7 +371,6 @@ HTML_UI = """
     border-radius: 10px;
   }
 
-  /* Spinner Loader */
   .spinner {
     width: 16px;
     height: 16px;
@@ -395,7 +384,6 @@ HTML_UI = """
     to { transform: rotate(360deg); }
   }
 
-  /* Snackbar Toast */
   .snackbar {
     position: fixed;
     bottom: 14px;
@@ -424,7 +412,6 @@ HTML_UI = """
 <body>
 
 <div class="card">
-  <!-- VIEW 1: INPUT FORM -->
   <div id="view-input" class="view">
     <div class="header">
       <div class="shield-badge">
@@ -446,12 +433,11 @@ HTML_UI = """
       <label for="host">Host / IP Server</label>
     </div>
 
-    <button id="btn-connect" class="md-btn" onclick="openPasswordModal(event)">
+    <button id="btn-connect" class="md-btn" onclick="openPasswordModal()">
       <span>Connect</span>
     </button>
   </div>
 
-  <!-- VIEW 2: CONNECTED -->
   <div id="view-connected" class="view connected-view hidden">
     <div class="pulse-wrapper" id="pulse-box">
       <div class="pulse-ring"></div>
@@ -466,13 +452,12 @@ HTML_UI = """
     <div class="status-title">Terkoneksi</div>
     <div class="pill-info" id="conn-detail">user@host • :1080</div>
 
-    <button class="md-btn danger" onclick="disconnectSSH(event)">
+    <button class="md-btn danger" onclick="disconnectSSH()">
       Putuskan Koneksi
     </button>
   </div>
 </div>
 
-<!-- MATERIAL POP-UP DIALOG PASSWORD -->
 <div id="modal-password" class="modal-backdrop">
   <div class="modal-dialog">
     <div class="modal-title">Autentikasi SSH</div>
@@ -488,11 +473,9 @@ HTML_UI = """
   </div>
 </div>
 
-<!-- SNACKBAR NOTIFIKASI -->
 <div id="snackbar" class="snackbar">Pesan notifikasi</div>
 
 <script>
-  // Efek Material Ripple saat tombol diklik
   document.querySelectorAll('.md-btn').forEach(btn => {
     btn.addEventListener('click', function(e) {
       const circle = document.createElement('span');
@@ -509,7 +492,6 @@ HTML_UI = """
     });
   });
 
-  // Muat config tersimpan saat halaman siap
   window.addEventListener('pywebviewready', async () => {
     const cfg = await pywebview.api.get_config();
     if (cfg.username) document.getElementById('username').value = cfg.username;
@@ -541,23 +523,25 @@ HTML_UI = """
     document.getElementById('modal-password').classList.remove('active');
   }
 
-  async function submitConnect() {
+  // Non-blocking: langsung return, hasil dipanggil dari Python via window.onConnectResult
+  function submitConnect() {
     const user = document.getElementById('username').value.trim();
     const host = document.getElementById('host').value.trim();
     const pass = document.getElementById('password-input').value;
 
     closePasswordModal();
     setLoading(true);
+    pywebview.api.start_connect_ssh(user, host, pass);
+  }
 
-    const res = await pywebview.api.connect_ssh(user, host, pass);
+  window.onConnectResult = function(res, user, host) {
     setLoading(false);
-
     if (res.status === "ok") {
       switchToConnected(user, host);
     } else {
       showToast(res.message || "Gagal terhubung");
     }
-  }
+  };
 
   function setLoading(isLoading) {
     const btn = document.getElementById('btn-connect');
@@ -574,7 +558,7 @@ HTML_UI = """
 
     const pulseBox = document.getElementById('pulse-box');
     pulseBox.classList.remove('animate-check');
-    void pulseBox.offsetWidth; // trigger reflow
+    void pulseBox.offsetWidth;
     pulseBox.classList.add('animate-check');
   }
 
@@ -585,12 +569,11 @@ HTML_UI = """
     if (reason) showToast(reason);
   }
 
-  async function disconnectSSH() {
-    await pywebview.api.disconnect_ssh();
+  function disconnectSSH() {
+    pywebview.api.disconnect_ssh();
     switchToInput("Koneksi diputuskan");
   }
 
-  // Dipanggil dari Python jika koneksi putus mendadak
   window.onUnexpectedDisconnect = function(reason) {
     switchToInput(reason);
   };
@@ -731,8 +714,18 @@ class BackendAPI:
         except Exception:
             pass
 
-    def connect_ssh(self, user, host, password):
+    def start_connect_ssh(self, user, host, password):
+        """Langsung mengembalikan kontrol ke UI, koneksi jalan di background thread."""
+        threading.Thread(
+            target=self._connect_worker,
+            args=(user, host, password),
+            daemon=True,
+        ).start()
+        return True
+
+    def _connect_worker(self, user, host, password):
         self.save_config(user, host)
+        self._cleanup()
         try:
             if ":" in host:
                 hostname, port_str = host.split(":", 1)
@@ -741,63 +734,4 @@ class BackendAPI:
                 hostname, port = host, 22
 
             client = paramiko.SSHClient()
-            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-            client.connect(
-                hostname=hostname,
-                port=port,
-                username=user,
-                password=password,
-                timeout=10,
-            )
-
-            transport = client.get_transport()
-            transport.set_keepalive(15)
-
-            self.ssh_client = client
-            self.forward_server = ForwardServer(
-                SOCKS_PORT, transport, self._on_unexpected_disconnect
-            )
-            self.forward_server.start()
-            return {"status": "ok"}
-
-        except paramiko.AuthenticationException:
-            return {"status": "error", "message": "Password salah!"}
-        except Exception as e:
-            return {"status": "error", "message": f"Gagal: {str(e)}"}
-
-    def disconnect_ssh(self):
-        self._cleanup()
-        return {"status": "disconnected"}
-
-    def _on_unexpected_disconnect(self, reason):
-        self._cleanup()
-        if self.window:
-            safe_reason = json.dumps(reason)
-            self.window.evaluate_js(
-                f"window.onUnexpectedDisconnect({safe_reason})"
-            )
-
-    def _cleanup(self):
-        if self.forward_server:
-            self.forward_server.stop()
-            self.forward_server = None
-        if self.ssh_client:
-            try:
-                self.ssh_client.close()
-            except Exception:
-                pass
-            self.ssh_client = None
-
-
-if __name__ == "__main__":
-    api = BackendAPI()
-    window = webview.create_window(
-        "SSH SOCKS5 Tunnel",
-        html=HTML_UI,
-        js_api=api,
-        width=360,
-        height=430,
-        resizable=False,
-    )
-    api.window = window
-    webview.start()
+            client.set_missing
